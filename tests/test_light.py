@@ -23,10 +23,14 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.light_assigner.const import DOMAIN
-from custom_components.light_assigner.mapping import area_light_unique_id
+from custom_components.light_assigner.mapping import (
+    area_light_unique_id,
+    floor_light_unique_id,
+)
 
 
 async def _setup_integration(hass: HomeAssistant) -> MockConfigEntry:
@@ -106,6 +110,18 @@ def _has_area_light_entity(
             registry, entry.entry_id
         )
     )
+
+
+def _get_floor_light_entity_id(
+    hass: HomeAssistant, entry: MockConfigEntry, floor_id: str
+) -> str | None:
+    """Return the generated floor light entity id, if any."""
+    registry = er.async_get(hass)
+    unique_id = floor_light_unique_id(entry.entry_id, floor_id)
+    for registry_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if registry_entry.unique_id == unique_id:
+            return registry_entry.entity_id
+    return None
 
 
 @contextmanager
@@ -373,6 +389,109 @@ async def test_area_icon_updates_generated_entity(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).attributes["icon"] == "mdi:lightbulb-group"
+
+
+async def test_creates_floor_lights_for_areas_on_floors(
+    hass: HomeAssistant,
+) -> None:
+    """Test that a floor light is created for each floor with lights."""
+    floors = fr.async_get(hass)
+    areas = ar.async_get(hass)
+    ground = floors.async_create("Ground Floor", level=0)
+    upstairs = floors.async_create("Upstairs", level=1)
+
+    living = areas.async_create("Living Room", floor_id=ground.floor_id)
+    kitchen = areas.async_create("Kitchen", floor_id=ground.floor_id)
+    bedroom = areas.async_create("Bedroom", floor_id=upstairs.floor_id)
+    ungrouped = areas.async_create("Garage")
+
+    living_lamp = _create_light(hass, "living_lamp", area_id=living.id)
+    kitchen_ceiling = _create_light(hass, "kitchen_ceiling", area_id=kitchen.id)
+    bedroom_lamp = _create_light(hass, "bedroom_lamp", area_id=bedroom.id)
+    garage_lamp = _create_light(hass, "garage_lamp", area_id=ungrouped.id)
+    for entity_id in (living_lamp, kitchen_ceiling, bedroom_lamp, garage_lamp):
+        _set_light_state(hass, entity_id)
+
+    entry = await _setup_integration(hass)
+
+    # Floor lights are created and contain all lights from their areas.
+    ground_entity_id = _get_floor_light_entity_id(hass, entry, ground.floor_id)
+    assert ground_entity_id is not None
+    assert ground_entity_id == "light.ground_floor"
+    ground_state = hass.states.get(ground_entity_id)
+    assert ground_state is not None
+    assert ground_state.attributes[ATTR_ENTITY_ID] == sorted(
+        [living_lamp, kitchen_ceiling]
+    )
+
+    upstairs_entity_id = _get_floor_light_entity_id(hass, entry, upstairs.floor_id)
+    assert upstairs_entity_id is not None
+    assert hass.states.get(upstairs_entity_id).attributes[ATTR_ENTITY_ID] == [
+        bedroom_lamp
+    ]
+
+    # Areas with no floor get only their own area light, not a floor light.
+    assert _get_floor_light_entity_id(hass, entry, ungrouped.id) is None
+    assert _get_area_light_entity_id(hass, entry, ungrouped.id) == "light.garage"
+
+
+async def test_floor_light_controls_all_member_lights(
+    hass: HomeAssistant,
+) -> None:
+    """Test that turning the floor light on/off affects every member light."""
+    floors = fr.async_get(hass)
+    areas = ar.async_get(hass)
+    ground = floors.async_create("Ground Floor", level=0)
+    living = areas.async_create("Living Room", floor_id=ground.floor_id)
+    kitchen = areas.async_create("Kitchen", floor_id=ground.floor_id)
+
+    living_lamp = _create_light(hass, "living_lamp", area_id=living.id)
+    kitchen_ceiling = _create_light(hass, "kitchen_ceiling", area_id=kitchen.id)
+    for entity_id in (living_lamp, kitchen_ceiling):
+        _set_light_state(hass, entity_id)
+
+    entry = await _setup_integration(hass)
+    floor_entity_id = _get_floor_light_entity_id(hass, entry, ground.floor_id)
+
+    with _capture_light_service_calls(hass) as calls:
+        await hass.services.async_call(
+            "light", "turn_on", {ATTR_ENTITY_ID: floor_entity_id}, blocking=True
+        )
+    forwarded = _forwarded_calls(calls, floor_entity_id)
+    assert len(forwarded) == 1
+    assert forwarded[0][0] == "turn_on"
+    assert set(forwarded[0][1][ATTR_ENTITY_ID]) == {living_lamp, kitchen_ceiling}
+
+
+async def test_floor_light_updates_when_areas_change(
+    hass: HomeAssistant,
+) -> None:
+    """Test that moving an area to a floor updates floor lights accordingly."""
+    floors = fr.async_get(hass)
+    areas = ar.async_get(hass)
+    ground = floors.async_create("Ground Floor", level=0)
+    living = areas.async_create("Living Room", floor_id=ground.floor_id)
+    kitchen = areas.async_create("Kitchen")
+
+    living_lamp = _create_light(hass, "living_lamp", area_id=living.id)
+    kitchen_lamp = _create_light(hass, "kitchen_lamp", area_id=kitchen.id)
+    for entity_id in (living_lamp, kitchen_lamp):
+        _set_light_state(hass, entity_id)
+
+    entry = await _setup_integration(hass)
+    floor_entity_id = _get_floor_light_entity_id(hass, entry, ground.floor_id)
+
+    # Initially only living room is on the floor.
+    assert hass.states.get(floor_entity_id).attributes[ATTR_ENTITY_ID] == [living_lamp]
+
+    # Move kitchen to the floor: floor light now includes both.
+    areas.async_update(kitchen.id, floor_id=ground.floor_id)
+    await hass.async_block_till_done()
+    await hass.async_block_till_done()
+    assert set(hass.states.get(floor_entity_id).attributes[ATTR_ENTITY_ID]) == {
+        living_lamp,
+        kitchen_lamp,
+    }
 
 
 async def test_config_flow_single_instance(hass: HomeAssistant) -> None:

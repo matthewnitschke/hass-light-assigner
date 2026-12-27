@@ -1,12 +1,14 @@
 # Light Assigner
 
 Light Assigner is a Home Assistant custom integration that creates **one light
-entity per area**. The generated light controls every light in its area as a
-group:
+entity per area** and **one light entity per floor**. The generated area light
+controls every light in its area as a group, and the generated floor light
+controls every light on its floor (all lights from all areas assigned to that
+floor):
 
-- **Turn on** turns on all lights in the area.
-- **Turn off** turns off all lights in the area.
-- **Brightness** dims all dimmable lights in the area to the same level and
+- **Turn on** turns on all lights in the area or floor.
+- **Turn off** turns off all lights in the area or floor.
+- **Brightness** dims all dimmable lights to the same level and
   switches on/off-only lights without sending them an unsupported brightness
   value.
 
@@ -33,7 +35,7 @@ Copy `custom_components/light_assigner` into your Home Assistant
 ## How it works
 
 Light Assigner reads Home Assistant's registries and groups light entities by
-area. An entity counts towards an area when:
+area and floor. An entity counts towards an area when:
 
 - it is a `light` entity,
 - it is enabled (not disabled in the entity registry),
@@ -41,19 +43,24 @@ area. An entity counts towards an area when:
   entity's own area if set, otherwise its device's area (including a child
   device inheriting its parent's area).
 
-Areas without any lights do not get an entity.
+A floor's lights are the union of all lights in areas assigned to that floor.
+Areas and floors without any lights do not get an entity.
 
-Entities are named after their area (for example **Living Room** →
+**Area lights** are named after their area (for example **Living Room** →
 `light.living_room`) and are assigned to their area, so they show up on the
-area's page. As usual, Home Assistant adds a suffix if that entity ID is
-already taken. The entity uses the icon configured for the area (falling back
-to `mdi:lightbulb-group` when the area has no icon), so changing an area's icon
-also updates its generated light. The entity exposes the member entity IDs in
-its `entity_id` state attribute.
+area's page. **Floor lights** are named after their floor (for example
+**Ground Floor** → `light.ground_floor`). As usual, Home Assistant adds a
+suffix if an entity ID is already taken. Area lights use the icon configured
+for the area (falling back to `mdi:lightbulb-group` when the area has no icon),
+and floor lights use the icon configured for the floor (also falling back to
+`mdi:lightbulb-group`), so changing an area's or floor's icon updates its
+generated light. The entity exposes the member entity IDs in its `entity_id`
+state attribute.
 
-The integration watches the area, device and entity registries. When lights or
-areas are added, removed, renamed or moved, the generated entities are updated
-automatically. Entities for areas that no longer contain lights are removed.
+The integration watches the area, device, entity and floor registries. When
+lights, areas or floors are added, removed, renamed or moved, the generated
+entities are updated automatically. Entities for areas or floors that no longer
+contain lights are removed.
 
 ### Behaviour details
 
@@ -68,9 +75,13 @@ automatically. Entities for areas that no longer contain lights are removed.
 ## Sidebar UI
 
 Setting up the integration also adds a **Light Assigner** panel to the Home
-Assistant sidebar (`/light-assigner`). It shows:
+Assistant sidebar (`/light-assigner`). It organizes areas by floor:
 
-- **Every area** (including areas with no lights), with its configured area icon.
+- **Every floor** (that has at least one area with lights), with its configured
+  floor icon and a generated floor light that controls all lights on that floor.
+- **Areas within each floor**, grouped under their floor. Each area shows its
+  configured icon and its generated area light.
+- **Areas without a floor** (if any) are shown in a separate section at the top.
 - The area's generated light in the header, with an on/off switch to control
   the whole area, plus an **Assign on lights** button. Clicking it takes every
   currently on light (regardless of its current area) and moves its **device's**

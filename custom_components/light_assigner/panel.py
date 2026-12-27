@@ -17,6 +17,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers.typing import ConfigType
 
 from .const import (
@@ -29,7 +30,7 @@ from .const import (
     WS_ASSIGN_ON_LIGHTS,
     WS_SUBSCRIBE_OVERVIEW,
 )
-from .mapping import async_discover_lights
+from .mapping import LightGroup, async_discover_lights, light_group_unique_id
 
 
 async def async_setup_panel_files(hass: HomeAssistant, _config: ConfigType) -> None:
@@ -87,25 +88,39 @@ def _light_summary(
 
 
 def async_build_overview(hass: HomeAssistant) -> dict[str, Any]:
-    """Return every area, its lights, unassigned lights, and their states."""
+    """Return floors, areas, their lights, unassigned lights, and their states."""
     area_registry = ar.async_get(hass)
+    floor_registry = fr.async_get(hass)
     entity_registry = er.async_get(hass)
     discovery = async_discover_lights(hass)
 
-    group_ids: dict[str, str] = {}
-    for entry in entity_registry.entities.values():
-        if entry.platform == DOMAIN and entry.area_id is not None:
-            group_ids[entry.area_id] = entry.entity_id
+    group_entity_ids = {
+        entry.unique_id: entry.entity_id
+        for entry in entity_registry.entities.values()
+        if entry.platform == DOMAIN
+    }
+    config_entry_ids = [
+        entry.entry_id for entry in hass.config_entries.async_entries(DOMAIN)
+    ]
+
+    def _group_id(group: LightGroup) -> str | None:
+        for config_entry_id in config_entry_ids:
+            if entity_id := group_entity_ids.get(
+                light_group_unique_id(config_entry_id, group)
+            ):
+                return entity_id
+        return None
 
     areas: list[dict[str, Any]] = []
     for area in sorted(area_registry.async_list_areas(), key=lambda item: item.name):
         area_lights = discovery.areas.get(area.id)
-        group_id = group_ids.get(area.id)
+        group_id = _group_id(area_lights) if area_lights is not None else None
         areas.append(
             {
                 "area_id": area.id,
                 "name": area.name,
                 "icon": area.icon,
+                "floor_id": area.floor_id,
                 "group": (
                     _light_summary(hass, entity_registry, group_id)
                     if group_id is not None
@@ -119,7 +134,34 @@ def async_build_overview(hass: HomeAssistant) -> dict[str, Any]:
                 ],
             }
         )
+
+    floors: list[dict[str, Any]] = []
+    for floor in sorted(
+        floor_registry.async_list_floors(),
+        key=lambda item: (
+            item.level is None,
+            item.level if item.level is not None else 0,
+            item.name,
+        ),
+    ):
+        floor_lights = discovery.floors.get(floor.floor_id)
+        group_id = _group_id(floor_lights) if floor_lights is not None else None
+        floors.append(
+            {
+                "floor_id": floor.floor_id,
+                "name": floor.name,
+                "icon": floor.icon,
+                "group": (
+                    _light_summary(hass, entity_registry, group_id)
+                    if group_id is not None
+                    else None
+                ),
+                "areas": [area for area in areas if area["floor_id"] == floor.floor_id],
+            }
+        )
+
     return {
+        "floors": floors,
         "areas": areas,
         "unassigned": [
             _light_summary(hass, entity_registry, entity_id)
@@ -171,6 +213,7 @@ async def ws_subscribe_overview(
         hass.bus.async_listen(
             er.EVENT_ENTITY_REGISTRY_UPDATED, _handle_registry_change
         ),
+        hass.bus.async_listen(fr.EVENT_FLOOR_REGISTRY_UPDATED, _handle_registry_change),
     ]
 
     @callback

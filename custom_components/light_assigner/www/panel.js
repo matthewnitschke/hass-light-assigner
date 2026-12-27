@@ -75,6 +75,27 @@ const styles = `
     width: 24px;
     height: 24px;
   }
+  .floor-group {
+    margin-bottom: 28px;
+  }
+  .group-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .group-header ha-icon {
+    color: var(--state-light-on-color, #ffc107);
+    --ha-icon-display: inline-flex;
+    width: 24px;
+    height: 24px;
+  }
+  .group-header h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 18px;
+    font-weight: 500;
+  }
   h2 {
     flex: 1;
     margin: 0;
@@ -195,6 +216,7 @@ class LightAssignerPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._hass = null;
     this._areas = [];
+    this._floors = [];
     this._unassigned = [];
     this._loaded = false;
     this._unsubscribe = null;
@@ -237,6 +259,7 @@ class LightAssignerPanel extends HTMLElement {
       this._unsubscribe = await this._hass.connection.subscribeMessage(
         (message) => {
           this._areas = message.areas || [];
+          this._floors = message.floors || [];
           this._unassigned = message.unassigned || [];
           this._loaded = true;
           this._render();
@@ -297,8 +320,7 @@ class LightAssignerPanel extends HTMLElement {
     }, 4000);
   }
 
-  _renderGroupButton(area) {
-    const group = area.group;
+  _renderGroupButton(group, label) {
     if (!group) {
       return "";
     }
@@ -308,8 +330,36 @@ class LightAssignerPanel extends HTMLElement {
         data-action="toggle"
         data-entity="${escapeHtml(group.entity_id)}"
         aria-pressed="${group.is_on}"
-        title="Turn all lights in ${escapeHtml(area.name)} on or off"
+        title="${escapeHtml(label)}"
       >${group.is_on ? "On" : "Off"}</button>
+    `;
+  }
+
+  _renderAreaCard(area) {
+    return `
+      <section class="card">
+        <div class="card-header">
+          <ha-icon icon="${escapeHtml(area.icon || "mdi:lightbulb-group")}"></ha-icon>
+          <h2>${escapeHtml(area.name)}</h2>
+          <div class="card-actions">
+            ${this._renderGroupButton(area.group, `Turn all lights in ${area.name} on or off`)}
+            <button
+              class="assign"
+              data-action="assign-on"
+              data-area="${escapeHtml(area.area_id)}"
+              data-name="${escapeHtml(area.name)}"
+              title="Move all currently on lights to ${escapeHtml(area.name)}"
+            >Assign on lights</button>
+          </div>
+        </div>
+        <div class="lights">
+          ${
+            area.lights.length
+              ? area.lights.map((light) => this._renderLight(light)).join("")
+              : `<p class="empty">No lights in this area</p>`
+          }
+        </div>
+      </section>
     `;
   }
 
@@ -356,35 +406,44 @@ class LightAssignerPanel extends HTMLElement {
     const totalLights = allLights.length;
     const onLights = allLights.filter((light) => light.is_on).length;
 
-    const cards = this._areas
+    const floorAreaIds = new Set(
+      this._floors.flatMap((floor) => floor.areas.map((area) => area.area_id)),
+    );
+    const ungroupedAreas = this._areas.filter(
+      (area) => !floorAreaIds.has(area.area_id),
+    );
+    const areaCards = (areas) =>
+      areas.map((area) => this._renderAreaCard(area)).join("");
+
+    const floorSections = this._floors
       .map(
-        (area) => `
-        <section class="card">
-          <div class="card-header">
-            <ha-icon icon="${escapeHtml(area.icon || "mdi:lightbulb-group")}"></ha-icon>
-            <h2>${escapeHtml(area.name)}</h2>
-            <div class="card-actions">
-              ${this._renderGroupButton(area)}
-              <button
-                class="assign"
-                data-action="assign-on"
-                data-area="${escapeHtml(area.area_id)}"
-                data-name="${escapeHtml(area.name)}"
-                title="Move all currently on lights to ${escapeHtml(area.name)}"
-              >Assign on lights</button>
-            </div>
+        (floor) => `
+        <section class="floor-group">
+          <div class="group-header">
+            <ha-icon icon="${escapeHtml(floor.icon || "mdi:layers")}"></ha-icon>
+            <h2>${escapeHtml(floor.name)}</h2>
+            ${this._renderGroupButton(
+              floor.group,
+              `Turn all lights on ${floor.name} on or off`,
+            )}
           </div>
-          <div class="lights">
-            ${
-              area.lights.length
-                ? area.lights.map((light) => this._renderLight(light)).join("")
-                : `<p class="empty">No lights in this area</p>`
-            }
-          </div>
+          <div class="grid">${areaCards(floor.areas)}</div>
         </section>
       `,
       )
       .join("");
+
+    const ungroupedSection = ungroupedAreas.length
+      ? this._floors.length
+        ? `<section class="floor-group">
+            <div class="group-header">
+              <ha-icon icon="mdi:home"></ha-icon>
+              <h2>Areas without a floor</h2>
+            </div>
+            <div class="grid">${areaCards(ungroupedAreas)}</div>
+          </section>`
+        : `<div class="grid">${areaCards(ungroupedAreas)}</div>`
+      : "";
 
     const unassignedSection = `
       <section class="section">
@@ -406,12 +465,12 @@ class LightAssignerPanel extends HTMLElement {
     root.innerHTML = `
       <div class="header">
         <h1>Light Assigner</h1>
-        <div class="summary">${this._areas.length} areas · ${onLights} of ${totalLights} lights on</div>
+        <div class="summary">${this._areas.length} areas${this._floors.length ? ` · ${this._floors.length} floors` : ""} · ${onLights} of ${totalLights} lights on</div>
       </div>
       ${this._status ? `<p class="status">${escapeHtml(this._status)}</p>` : ""}
       ${
         this._areas.length
-          ? `<div class="grid">${cards}</div>`
+          ? `${floorSections}${ungroupedSection}`
           : `<p class="message">No areas found. Create areas in Settings → Areas & zones.</p>`
       }
       ${unassignedSection}
