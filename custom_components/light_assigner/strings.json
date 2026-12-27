@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Light Assigner",
+        "description": "Light Assigner creates one light entity for every area that contains at least one light. Use that entity to turn the whole area on or off and to dim all of its lights together."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Light Assigner is already configured."
+    }
+  }
+}

@@ -1,0 +1,17 @@
+[project]
+name = "hass-light-assigner"
+version = "0.1.0"
+description = "A Home Assistant integration that creates one light entity per area."
+requires-python = ">=3.13"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "RUF", "UP"]

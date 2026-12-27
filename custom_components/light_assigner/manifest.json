@@ -1,0 +1,11 @@
+{
+  "domain": "light_assigner",
+  "name": "Light Assigner",
+  "codeowners": ["@matthewnitschke"],
+  "config_flow": true,
+  "documentation": "https://github.com/matthewnitschke/hass-light-assigner",
+  "integration_type": "helper",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/matthewnitschke/hass-light-assigner/issues",
+  "version": "0.1.0"
+}
