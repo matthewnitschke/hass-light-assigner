@@ -73,6 +73,9 @@ Assistant sidebar (`/light-assigner`). It shows:
   brightness dimmer to control the whole area.
 - Every light in that area, with its name, entity ID, current state (on,
   brightness percentage, off, unavailable) and an individual on/off toggle.
+- A separate **Lights without an area** section at the bottom listing enabled
+  lights that have not been assigned to any area, with the same state and
+  toggle controls.
 
 The panel is a small vanilla web component served from
 `/light_assigner_panel/panel.js` and stays live through the

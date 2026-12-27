@@ -27,7 +27,7 @@ from .const import (
     PANEL_URL_PATH,
     WS_SUBSCRIBE_OVERVIEW,
 )
-from .mapping import async_discover_area_lights
+from .mapping import async_discover_lights
 
 
 async def async_setup_panel_files(hass: HomeAssistant, _config: ConfigType) -> None:
@@ -84,10 +84,10 @@ def _light_summary(
 
 
 def async_build_overview(hass: HomeAssistant) -> dict[str, Any]:
-    """Return every area, its lights, and their current states."""
+    """Return every area, its lights, unassigned lights, and their states."""
     area_registry = ar.async_get(hass)
     entity_registry = er.async_get(hass)
-    mapping = async_discover_area_lights(hass)
+    discovery = async_discover_lights(hass)
 
     group_ids: dict[str, str] = {}
     for entry in entity_registry.entities.values():
@@ -96,7 +96,7 @@ def async_build_overview(hass: HomeAssistant) -> dict[str, Any]:
 
     areas: list[dict[str, Any]] = []
     for area in sorted(area_registry.async_list_areas(), key=lambda item: item.name):
-        area_lights = mapping.get(area.id)
+        area_lights = discovery.areas.get(area.id)
         group_id = group_ids.get(area.id)
         areas.append(
             {
@@ -116,7 +116,13 @@ def async_build_overview(hass: HomeAssistant) -> dict[str, Any]:
                 ],
             }
         )
-    return {"areas": areas}
+    return {
+        "areas": areas,
+        "unassigned": [
+            _light_summary(hass, entity_registry, entity_id)
+            for entity_id in discovery.unassigned
+        ],
+    }
 
 
 @websocket_api.websocket_command({vol.Required("type"): WS_SUBSCRIBE_OVERVIEW})
@@ -129,8 +135,10 @@ async def ws_subscribe_overview(
 
     @callback
     def _update_relevant_entities() -> None:
+        discovery = async_discover_lights(hass)
         relevant_entities.clear()
-        for area_lights in async_discover_area_lights(hass).values():
+        relevant_entities.update(discovery.unassigned)
+        for area_lights in discovery.areas.values():
             relevant_entities.update(area_lights.entity_ids)
         for entry in er.async_get(hass).entities.values():
             if entry.platform == DOMAIN:

@@ -176,6 +176,27 @@ const styles = `
     color: var(--secondary-text-color, #727272);
     font-size: 15px;
   }
+  .section {
+    margin-top: 32px;
+  }
+  .section h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+    font-size: 20px;
+  }
+  .section h2 ha-icon {
+    color: var(--secondary-text-color, #727272);
+    --ha-icon-display: inline-flex;
+    width: 22px;
+    height: 22px;
+  }
+  .section .count {
+    color: var(--secondary-text-color, #727272);
+    font-size: 14px;
+    font-weight: 400;
+  }
 `;
 
 class LightAssignerPanel extends HTMLElement {
@@ -184,6 +205,7 @@ class LightAssignerPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._hass = null;
     this._areas = [];
+    this._unassigned = [];
     this._loaded = false;
     this._unsubscribe = null;
     this._subscribing = false;
@@ -225,6 +247,7 @@ class LightAssignerPanel extends HTMLElement {
       this._unsubscribe = await this._hass.connection.subscribeMessage(
         (message) => {
           this._areas = message.areas || [];
+          this._unassigned = message.unassigned || [];
           this._loaded = true;
           this._render();
         },
@@ -341,11 +364,10 @@ class LightAssignerPanel extends HTMLElement {
       return;
     }
 
-    const totalLights = this._areas.reduce((sum, area) => sum + area.lights.length, 0);
-    const onLights = this._areas.reduce(
-      (sum, area) => sum + area.lights.filter((light) => light.is_on).length,
-      0,
-    );
+    const areaLights = this._areas.flatMap((area) => area.lights);
+    const allLights = [...areaLights, ...this._unassigned];
+    const totalLights = allLights.length;
+    const onLights = allLights.filter((light) => light.is_on).length;
 
     const cards = this._areas
       .map(
@@ -369,6 +391,23 @@ class LightAssignerPanel extends HTMLElement {
       )
       .join("");
 
+    const unassignedSection = `
+      <section class="section">
+        <h2>
+          <ha-icon icon="mdi:layers-minus"></ha-icon>
+          Lights without an area
+          <span class="count">(${this._unassigned.length})</span>
+        </h2>
+        ${
+          this._unassigned.length
+            ? `<div class="card"><div class="lights">${this._unassigned
+                .map((light) => this._renderLight(light))
+                .join("")}</div></div>`
+            : `<p class="empty">All lights are assigned to an area</p>`
+        }
+      </section>
+    `;
+
     root.innerHTML = `
       <div class="header">
         <h1>Light Assigner</h1>
@@ -379,6 +418,7 @@ class LightAssignerPanel extends HTMLElement {
           ? `<div class="grid">${cards}</div>`
           : `<p class="message">No areas found. Create areas in Settings → Areas & zones.</p>`
       }
+      ${unassignedSection}
     `;
   }
 }

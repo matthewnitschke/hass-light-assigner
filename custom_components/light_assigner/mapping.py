@@ -1,4 +1,4 @@
-"""Discovery of the light entities that belong to each area.
+"""Discovery of light entities by area, and lights with no area.
 
 This module is deliberately free of any platform specific code so that other
 domains (switches, fans, ...) can be added to the mapping later on.
@@ -27,24 +27,34 @@ class AreaLights:
     entity_ids: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class LightDiscovery:
+    """Enabled lights grouped by area, plus those with no area."""
+
+    areas: dict[str, AreaLights]
+    unassigned: tuple[str, ...]
+
+
 def area_light_unique_id(entry_id: str, area_id: str) -> str:
     """Return the unique id of an area light for a config entry."""
     return f"{entry_id}_{area_id}"
 
 
-def async_discover_area_lights(hass: HomeAssistant) -> dict[str, AreaLights]:
-    """Return the lights to aggregate, keyed by area id.
+def async_discover_lights(hass: HomeAssistant) -> LightDiscovery:
+    """Return enabled light entities grouped by area and unassigned lights.
 
     An entity belongs to an area when it is enabled, has the light domain and
-    either has an area set directly or inherits one from its device.  Entities
+    either has an area set directly or inherits one from its device. Entities
     created by this integration are ignored so that the aggregate light never
-    ends up controlling itself.  Areas without any lights are omitted.
+    ends up controlling itself. Areas without any lights are omitted from
+    ``areas``; lights with no valid area are collected in ``unassigned``.
     """
     area_registry = ar.async_get(hass)
     device_registry = dr.async_get(hass)
     entity_registry = er.async_get(hass)
 
     members: defaultdict[str, list[str]] = defaultdict(list)
+    unassigned: list[str] = []
 
     for entity_entry in entity_registry.entities.values():
         if entity_entry.domain != "light":
@@ -61,6 +71,7 @@ def async_discover_area_lights(hass: HomeAssistant) -> dict[str, AreaLights]:
                 area_id = device.area_id
 
         if area_id is None or area_registry.async_get_area(area_id) is None:
+            unassigned.append(entity_entry.entity_id)
             continue
 
         members[area_id].append(entity_entry.entity_id)
@@ -77,4 +88,9 @@ def async_discover_area_lights(hass: HomeAssistant) -> dict[str, AreaLights]:
             entity_ids=tuple(sorted(entity_ids)),
         )
 
-    return area_lights
+    return LightDiscovery(areas=area_lights, unassigned=tuple(sorted(unassigned)))
+
+
+def async_discover_area_lights(hass: HomeAssistant) -> dict[str, AreaLights]:
+    """Return the lights to aggregate, keyed by area id."""
+    return async_discover_lights(hass).areas

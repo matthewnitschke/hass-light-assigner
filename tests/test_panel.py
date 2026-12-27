@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from homeassistant.components import frontend
-from homeassistant.const import STATE_OFF
+from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.light_assigner.const import (
     PANEL_COMPONENT_NAME,
@@ -110,3 +111,58 @@ async def test_websocket_overview_lists_all_areas_and_states(
     )
     assert living["group"]["brightness"] == 150
     assert all(light["is_on"] for light in living["lights"])
+
+
+async def test_websocket_overview_lists_unassigned_lights(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """Test that lights without an area appear in their own live section."""
+    areas = ar.async_get(hass)
+    bedroom = areas.async_create("Bedroom")
+
+    stray = _create_light(hass, "stray_lamp")
+    _create_light(hass, "disabled_lamp", disabled=True)
+    _set_light_state(hass, stray, state=STATE_OFF)
+
+    await _setup_integration(hass)
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": WS_SUBSCRIBE_OVERVIEW})
+    assert (await client.receive_json())["success"]
+    event = await client.receive_json()
+    assert event["type"] == "event"
+
+    unassigned = event["event"]["unassigned"]
+    assert [light["entity_id"] for light in unassigned] == [stray]
+    assert unassigned[0]["state"] == STATE_OFF
+    assert not unassigned[0]["is_on"]
+
+    # State changes for unassigned lights are pushed too.
+    _set_light_state(hass, stray, brightness=80, color_modes=["brightness"])
+    await hass.async_block_till_done()
+    event = await client.receive_json()
+    assert event["event"]["unassigned"][0]["state"] == STATE_ON
+    assert event["event"]["unassigned"][0]["brightness"] == 80
+
+    # Assigning the light to an area moves it out of the unassigned section.
+    er.async_get(hass).async_update_entity(stray, area_id=bedroom.id)
+    await hass.async_block_till_done()
+    await hass.async_block_till_done()
+    # Drain any intermediate overview pushed during the config entry reload.
+    overview = None
+    for _ in range(4):
+        event = await client.receive_json()
+        overview = event["event"]
+        if any(
+            light["entity_id"] == stray
+            for area in overview["areas"]
+            for light in area["lights"]
+        ):
+            break
+    assert overview is not None
+    assert overview["unassigned"] == []
+    bedroom_info = next(
+        area for area in overview["areas"] if area["area_id"] == bedroom.id
+    )
+    assert [light["entity_id"] for light in bedroom_info["lights"]] == [stray]
+    assert bedroom_info["group"]["entity_id"] == "light.bedroom"
