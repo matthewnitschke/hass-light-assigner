@@ -171,9 +171,12 @@ async def test_creates_one_light_per_area_with_lights(hass: HomeAssistant) -> No
     living_entity_id = _get_area_light_entity_id(hass, entry, living_room.id)
     bedroom_entity_id = _get_area_light_entity_id(hass, entry, bedroom.id)
 
+    assert living_entity_id == "light.living_room"
+    assert bedroom_entity_id == "light.bedroom"
+
     living_state = hass.states.get(living_entity_id)
     assert living_state is not None
-    assert living_state.name == "Living Room Lights"
+    assert living_state.name == "Living Room"
     assert living_state.state == STATE_ON
     assert living_state.attributes[ATTR_ENTITY_ID] == sorted([lamp, ceiling])
     assert ColorMode.BRIGHTNESS in living_state.attributes[ATTR_SUPPORTED_COLOR_MODES]
@@ -337,7 +340,8 @@ async def test_area_rename_updates_generated_entity(hass: HomeAssistant) -> None
 
     entry = await _setup_integration(hass)
     entity_id = _get_area_light_entity_id(hass, entry, area.id)
-    assert hass.states.get(entity_id).name == "Garage Lights"
+    assert entity_id == "light.garage"
+    assert hass.states.get(entity_id).name == "Garage"
 
     ar.async_get(hass).async_update(area.id, name="Workshop")
     await hass.async_block_till_done()
@@ -345,7 +349,7 @@ async def test_area_rename_updates_generated_entity(hass: HomeAssistant) -> None
 
     state = hass.states.get(entity_id)
     assert state is not None
-    assert state.name == "Workshop Lights"
+    assert state.name == "Workshop"
 
 
 async def test_config_flow_single_instance(hass: HomeAssistant) -> None:

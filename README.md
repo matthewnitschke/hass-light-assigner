@@ -41,9 +41,10 @@ area. An entity counts towards an area when:
 
 Areas without any lights do not get an entity.
 
-Entities are created as **`<Area name> Lights`** (for example
-`light.living_room_lights`) and are assigned to their area, so they show up on
-the area's page. The entity exposes the member entity IDs in its `entity_id`
+Entities are named after their area (for example **Living Room** →
+`light.living_room`) and are assigned to their area, so they show up on the
+area's page. As usual, Home Assistant adds a suffix if that entity ID is
+already taken. The entity exposes the member entity IDs in its `entity_id`
 state attribute.
 
 The integration watches the area, device and entity registries. When lights or

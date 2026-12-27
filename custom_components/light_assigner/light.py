@@ -59,7 +59,7 @@ class AreaLight(LightEntity):
 
     def __init__(self, config_entry_id: str, area_lights: AreaLights) -> None:
         """Initialize the area light."""
-        self._attr_name = f"{area_lights.name} Lights"
+        self._attr_name = area_lights.name
         self._attr_unique_id = area_light_unique_id(
             config_entry_id, area_lights.area_id
         )
