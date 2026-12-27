@@ -29,6 +29,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
 from . import LightAssignerConfigEntry
+from .const import DEFAULT_ICON
 from .mapping import AreaLights, area_light_unique_id
 
 
@@ -50,7 +51,7 @@ class AreaLight(LightEntity):
     """A light that controls every light in an area at once."""
 
     _attr_should_poll = False
-    _attr_icon = "mdi:lightbulb-group"
+    _attr_icon = DEFAULT_ICON
     _attr_supported_color_modes: ClassVar[set[ColorMode]] = {ColorMode.BRIGHTNESS}
     _attr_color_mode = ColorMode.BRIGHTNESS
     _attr_supported_features: ClassVar[LightEntityFeature] = (
@@ -60,6 +61,7 @@ class AreaLight(LightEntity):
     def __init__(self, config_entry_id: str, area_lights: AreaLights) -> None:
         """Initialize the area light."""
         self._attr_name = area_lights.name
+        self._attr_icon = area_lights.icon or DEFAULT_ICON
         self._attr_unique_id = area_light_unique_id(
             config_entry_id, area_lights.area_id
         )

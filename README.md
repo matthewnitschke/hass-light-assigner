@@ -44,8 +44,10 @@ Areas without any lights do not get an entity.
 Entities are named after their area (for example **Living Room** →
 `light.living_room`) and are assigned to their area, so they show up on the
 area's page. As usual, Home Assistant adds a suffix if that entity ID is
-already taken. The entity exposes the member entity IDs in its `entity_id`
-state attribute.
+already taken. The entity uses the icon configured for the area (falling back
+to `mdi:lightbulb-group` when the area has no icon), so changing an area's icon
+also updates its generated light. The entity exposes the member entity IDs in
+its `entity_id` state attribute.
 
 The integration watches the area, device and entity registries. When lights or
 areas are added, removed, renamed or moved, the generated entities are updated
@@ -60,6 +62,22 @@ automatically. Entities for areas that no longer contain lights are removed.
   still be set on the individual member lights.
 - `transition` is forwarded to the member lights.
 - The entity is unavailable when all of its member lights are unavailable.
+
+## Sidebar UI
+
+Setting up the integration also adds a **Light Assigner** panel to the Home
+Assistant sidebar (`/light-assigner`). It shows:
+
+- **Every area** (including areas with no lights), with its configured area icon.
+- The area's generated light in the header, with an on/off switch and a
+  brightness dimmer to control the whole area.
+- Every light in that area, with its name, entity ID, current state (on,
+  brightness percentage, off, unavailable) and an individual on/off toggle.
+
+The panel is a small vanilla web component served from
+`/light_assigner_panel/panel.js` and stays live through the
+`light_assigner/subscribe_overview` websocket command. State and registry changes
+are pushed to it immediately, with no polling.
 
 ## Roadmap
 

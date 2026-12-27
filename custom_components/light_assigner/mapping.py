@@ -23,6 +23,7 @@ class AreaLights:
 
     area_id: str
     name: str
+    icon: str | None
     entity_ids: tuple[str, ...]
 
 
@@ -72,6 +73,7 @@ def async_discover_area_lights(hass: HomeAssistant) -> dict[str, AreaLights]:
         area_lights[area_id] = AreaLights(
             area_id=area_id,
             name=area.name,
+            icon=area.icon,
             entity_ids=tuple(sorted(entity_ids)),
         )
 

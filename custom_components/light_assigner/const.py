@@ -6,3 +6,12 @@ from typing import Final
 
 DOMAIN: Final = "light_assigner"
 NAME: Final = "Light Assigner"
+DEFAULT_ICON: Final = "mdi:lightbulb-group"
+
+# Sidebar panel
+PANEL_URL_PATH: Final = "light-assigner"
+PANEL_COMPONENT_NAME: Final = "light-assigner-panel"
+PANEL_TITLE: Final = "Light Assigner"
+PANEL_ICON: Final = "mdi:lightbulb-group"
+PANEL_STATIC_URL: Final = "/light_assigner_panel"
+WS_SUBSCRIBE_OVERVIEW: Final = "light_assigner/subscribe_overview"

@@ -141,7 +141,7 @@ def _forwarded_calls(
 async def test_creates_one_light_per_area_with_lights(hass: HomeAssistant) -> None:
     """Test that one aggregate light is created per populated area."""
     areas = ar.async_get(hass)
-    living_room = areas.async_create("Living Room")
+    living_room = areas.async_create("Living Room", icon="mdi:sofa")
     bedroom = areas.async_create("Bedroom")
     empty = areas.async_create("Empty Room")
 
@@ -177,12 +177,14 @@ async def test_creates_one_light_per_area_with_lights(hass: HomeAssistant) -> No
     living_state = hass.states.get(living_entity_id)
     assert living_state is not None
     assert living_state.name == "Living Room"
+    assert living_state.attributes["icon"] == "mdi:sofa"
     assert living_state.state == STATE_ON
     assert living_state.attributes[ATTR_ENTITY_ID] == sorted([lamp, ceiling])
     assert ColorMode.BRIGHTNESS in living_state.attributes[ATTR_SUPPORTED_COLOR_MODES]
 
     bedroom_state = hass.states.get(bedroom_entity_id)
     assert bedroom_state is not None
+    assert bedroom_state.attributes["icon"] == "mdi:lightbulb-group"
     assert bedroom_state.attributes[ATTR_ENTITY_ID] == [device_lamp]
 
     # Areas without lights, including disabled-only areas, do not get entities.
@@ -350,6 +352,27 @@ async def test_area_rename_updates_generated_entity(hass: HomeAssistant) -> None
     state = hass.states.get(entity_id)
     assert state is not None
     assert state.name == "Workshop"
+
+
+async def test_area_icon_updates_generated_entity(hass: HomeAssistant) -> None:
+    """Test that changing an area's icon updates the generated light's icon."""
+    area = ar.async_get(hass).async_create("Bedroom", icon="mdi:bed")
+    lamp = _create_light(hass, "bedroom_lamp", area_id=area.id)
+    _set_light_state(hass, lamp)
+
+    entry = await _setup_integration(hass)
+    entity_id = _get_area_light_entity_id(hass, entry, area.id)
+    assert hass.states.get(entity_id).attributes["icon"] == "mdi:bed"
+
+    ar.async_get(hass).async_update(area.id, icon="mdi:bed-king")
+    await hass.async_block_till_done()
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).attributes["icon"] == "mdi:bed-king"
+
+    ar.async_get(hass).async_update(area.id, icon=None)
+    await hass.async_block_till_done()
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).attributes["icon"] == "mdi:lightbulb-group"
 
 
 async def test_config_flow_single_instance(hass: HomeAssistant) -> None:

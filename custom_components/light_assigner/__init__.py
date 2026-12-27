@@ -11,14 +11,26 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.typing import ConfigType
 
 from .mapping import AreaLights, area_light_unique_id, async_discover_area_lights
+from .panel import (
+    async_register_sidebar_panel,
+    async_remove_sidebar_panel,
+    async_setup_panel_files,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS: list[Platform] = [Platform.LIGHT]
 
 type LightAssignerConfigEntry = ConfigEntry[dict[str, AreaLights]]
+
+
+async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
+    """Set up the panel assets and websocket API."""
+    await async_setup_panel_files(hass, _config)
+    return True
 
 
 async def async_setup_entry(
@@ -29,8 +41,10 @@ async def async_setup_entry(
     _async_prune_stale_entities(hass, entry)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_register_sidebar_panel(hass)
 
     entry.async_on_unload(_async_listen_for_registry_changes(hass, entry))
+    entry.async_on_unload(lambda: async_remove_sidebar_panel(hass))
     return True
 
 
