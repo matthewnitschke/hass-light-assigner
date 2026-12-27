@@ -389,6 +389,27 @@ class LightAssignerPanel extends HTMLElement {
       return;
     }
 
+    // Handle remove-from-area
+    const removeFromAreaItem = event.target.closest("div[data-action='remove-from-area']");
+    if (removeFromAreaItem && this._hass) {
+      event.stopPropagation();
+      const entityId = removeFromAreaItem.dataset.entity;
+      
+      try {
+        await this._hass.callWS({
+          type: "light_assigner/remove_from_area",
+          entity_id: entityId,
+        });
+      } catch (err) {
+        console.error("Light Assigner: failed to remove from area", err);
+      }
+      
+      // Close the menu
+      const menu = removeFromAreaItem.closest(".more-menu");
+      if (menu) menu.style.display = "none";
+      return;
+    }
+
     // Close menus when clicking outside
     if (!event.target.closest(".more-menu")) {
       this.shadowRoot.querySelectorAll(".more-menu").forEach((m) => {
@@ -504,6 +525,9 @@ class LightAssignerPanel extends HTMLElement {
         <div class="more-menu" data-entity="${id}" style="display: none;">
           <div class="more-menu-item" data-action="toggle-off-light" data-entity="${id}" data-current="${isOffLight}">
             ${isOffLight ? "Remove Off Light" : "Mark as Off Light"}
+          </div>
+          <div class="more-menu-item" data-action="remove-from-area" data-entity="${id}">
+            Remove from area
           </div>
         </div>
       `;

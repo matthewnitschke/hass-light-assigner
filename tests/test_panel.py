@@ -406,3 +406,58 @@ async def test_websocket_set_off_light(hass: HomeAssistant, hass_ws_client) -> N
     result = await client.receive_json()
     assert result["success"]
     assert entry.options.get("off_lights") == [lamp2]
+
+
+async def test_websocket_remove_from_area(hass: HomeAssistant, hass_ws_client) -> None:
+    """Test removing a light from its area via websocket."""
+    areas = ar.async_get(hass)
+    devices = dr.async_get(hass)
+
+    bedroom = areas.async_create("Bedroom")
+
+    # Create a device in the bedroom
+    demo_entry = MockConfigEntry(domain="demo", data={})
+    demo_entry.add_to_hass(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=demo_entry.entry_id,
+        identifiers={("demo", "bedroom_device")},
+    )
+    devices.async_update_device(device.id, area_id=bedroom.id)
+
+    # Create a light on that device
+    lamp = _create_light(hass, "bedroom_lamp", device_id=device.id)
+    _set_light_state(hass, lamp)
+
+    await _setup_integration(hass)
+
+    client = await hass_ws_client(hass)
+
+    # Verify the light is in bedroom
+    overview = async_build_overview(hass)
+    bedroom_info = next(
+        area for area in overview["areas"] if area["area_id"] == bedroom.id
+    )
+    assert lamp in [light["entity_id"] for light in bedroom_info["lights"]]
+
+    # Remove from area via websocket
+    await client.send_json_auto_id(
+        {
+            "type": "light_assigner/remove_from_area",
+            "entity_id": lamp,
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"]
+
+    # Verify device area is now None
+    updated_device = devices.async_get(device.id)
+    assert updated_device.area_id is None
+
+    # Verify the light moved to unassigned
+    await hass.async_block_till_done()
+    overview = async_build_overview(hass)
+    assert lamp in [light["entity_id"] for light in overview["unassigned"]]
+    bedroom_info = next(
+        area for area in overview["areas"] if area["area_id"] == bedroom.id
+    )
+    assert lamp not in [light["entity_id"] for light in bedroom_info["lights"]]
