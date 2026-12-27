@@ -28,13 +28,15 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL_PATH,
     WS_ASSIGN_ON_LIGHTS,
+    WS_SET_OFF_LIGHT,
     WS_SUBSCRIBE_OVERVIEW,
 )
 from .mapping import LightGroup, async_discover_lights, light_group_unique_id
+from .off_lights import get_off_lights, set_off_light
 
 
 async def async_setup_panel_files(hass: HomeAssistant, _config: ConfigType) -> None:
-    """Serve the panel frontend and register its websocket command."""
+    """Serve the panel frontend and register its websocket commands."""
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
@@ -46,6 +48,7 @@ async def async_setup_panel_files(hass: HomeAssistant, _config: ConfigType) -> N
     )
     websocket_api.async_register_command(hass, ws_subscribe_overview)
     websocket_api.async_register_command(hass, ws_assign_on_lights)
+    websocket_api.async_register_command(hass, ws_set_off_light)
 
 
 async def async_register_sidebar_panel(hass: HomeAssistant) -> None:
@@ -67,7 +70,10 @@ def async_remove_sidebar_panel(hass: HomeAssistant) -> None:
 
 
 def _light_summary(
-    hass: HomeAssistant, entity_registry: er.EntityRegistry, entity_id: str
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    entity_id: str,
+    off_lights: set[str] | None = None,
 ) -> dict[str, Any]:
     """Return the display details and current state of a light entity."""
     state = hass.states.get(entity_id)
@@ -78,13 +84,16 @@ def _light_summary(
         or entity_id
     )
     is_on = state is not None and state.state == STATE_ON
-    return {
+    result = {
         "entity_id": entity_id,
         "name": name,
         "state": state.state if state else "unavailable",
         "is_on": is_on,
         "brightness": state.attributes.get(ATTR_BRIGHTNESS) if is_on else None,
     }
+    if off_lights is not None:
+        result["is_off_light"] = entity_id in off_lights
+    return result
 
 
 def async_build_overview(hass: HomeAssistant) -> dict[str, Any]:
@@ -93,6 +102,11 @@ def async_build_overview(hass: HomeAssistant) -> dict[str, Any]:
     floor_registry = fr.async_get(hass)
     entity_registry = er.async_get(hass)
     discovery = async_discover_lights(hass)
+
+    # Get off_lights from config entries
+    off_lights: set[str] = set()
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        off_lights.update(get_off_lights(entry))
 
     group_entity_ids = {
         entry.unique_id: entry.entity_id
@@ -127,7 +141,7 @@ def async_build_overview(hass: HomeAssistant) -> dict[str, Any]:
                     else None
                 ),
                 "lights": [
-                    _light_summary(hass, entity_registry, entity_id)
+                    _light_summary(hass, entity_registry, entity_id, off_lights)
                     for entity_id in (
                         area_lights.entity_ids if area_lights is not None else ()
                     )
@@ -274,3 +288,29 @@ def ws_assign_on_lights(
     connection.send_result(
         msg["id"], {"moved": sorted(moved), "without_device": sorted(without_device)}
     )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_SET_OFF_LIGHT,
+        vol.Required("entity_id"): cv.string,
+        vol.Required("enabled"): cv.boolean,
+    }
+)
+@callback
+def ws_set_off_light(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Set or unset a light as off-only."""
+    entity_id = msg["entity_id"]
+    enabled = msg["enabled"]
+
+    # Find the Light Assigner config entry
+    entries = hass.config_entries.async_entries(DOMAIN)
+    if not entries:
+        raise vol.Invalid("No Light Assigner config entry found")
+
+    entry = entries[0]  # There should only be one
+    set_off_light(hass, entry, entity_id, enabled)
+
+    connection.send_result(msg["id"], {"entity_id": entity_id, "enabled": enabled})

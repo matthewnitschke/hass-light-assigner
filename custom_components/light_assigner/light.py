@@ -31,6 +31,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from . import LightAssignerConfigEntry
 from .const import DEFAULT_ICON
 from .mapping import LightGroup, light_group_unique_id
+from .off_lights import get_off_lights
 
 
 async def async_setup_entry(
@@ -43,8 +44,9 @@ async def async_setup_entry(
         *config_entry.runtime_data.areas.values(),
         *config_entry.runtime_data.floors.values(),
     )
+    off_lights = get_off_lights(config_entry)
     async_add_entities(
-        AreaLight(config_entry.entry_id, group)
+        AreaLight(config_entry, group, off_lights)
         for group in sorted(groups, key=lambda item: item.name)
     )
 
@@ -60,13 +62,20 @@ class AreaLight(LightEntity):
         LightEntityFeature.TRANSITION
     )
 
-    def __init__(self, config_entry_id: str, group: LightGroup) -> None:
+    def __init__(
+        self,
+        config_entry: LightAssignerConfigEntry,
+        group: LightGroup,
+        off_lights: set[str],
+    ) -> None:
         """Initialize the area or floor light."""
+        self._config_entry = config_entry
         self._attr_name = group.name
         self._attr_icon = group.icon or DEFAULT_ICON
-        self._attr_unique_id = light_group_unique_id(config_entry_id, group)
+        self._attr_unique_id = light_group_unique_id(config_entry.entry_id, group)
         self._area_id = group.area_id
         self._entity_ids = group.entity_ids
+        self._off_lights = off_lights
 
     async def async_added_to_hass(self) -> None:
         """Register listeners and assign area lights to their area."""
@@ -120,18 +129,25 @@ class AreaLight(LightEntity):
         brightness = kwargs.get(ATTR_BRIGHTNESS)
         transition = kwargs.get(ATTR_TRANSITION)
 
+        # Skip lights marked as off-only
+        active_lights = [
+            entity_id
+            for entity_id in self._entity_ids
+            if entity_id not in self._off_lights
+        ]
+
         if brightness is None:
             extra: dict[str, Any] = {}
             if transition is not None:
                 extra[ATTR_TRANSITION] = transition
-            await self._async_call(SERVICE_TURN_ON, self._entity_ids, extra)
+            await self._async_call(SERVICE_TURN_ON, active_lights, extra)
             return
 
         # Only dimmable lights get the brightness, so that on/off only lights
         # are still switched on instead of receiving an unsupported argument.
         dimmable: list[str] = []
         on_off_only: list[str] = []
-        for entity_id in self._entity_ids:
+        for entity_id in active_lights:
             if self._supports_brightness(entity_id):
                 dimmable.append(entity_id)
             else:

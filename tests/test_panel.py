@@ -338,3 +338,71 @@ async def test_assign_on_lights_rejects_unknown_area(
     result = await client.receive_json()
     assert not result["success"]
     assert result["error"]["code"] == "invalid_format"
+
+
+async def test_websocket_set_off_light(hass: HomeAssistant, hass_ws_client) -> None:
+    """Test that the websocket command can set and unset off lights."""
+    areas = ar.async_get(hass)
+    bedroom = areas.async_create("Bedroom")
+    lamp1 = _create_light(hass, "bedroom_lamp1", area_id=bedroom.id)
+    lamp2 = _create_light(hass, "bedroom_lamp2", area_id=bedroom.id)
+    _set_light_state(hass, lamp1)
+    _set_light_state(hass, lamp2)
+
+    entry = await _setup_integration(hass)
+
+    client = await hass_ws_client(hass)
+
+    # Mark lamp1 as off-light
+    await client.send_json_auto_id(
+        {
+            "type": "light_assigner/set_off_light",
+            "entity_id": lamp1,
+            "enabled": True,
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"]
+
+    # Check the config entry was updated
+    assert entry.options.get("off_lights") == [lamp1]
+
+    # Check the overview includes the off-light status
+    await client.send_json_auto_id({"type": WS_SUBSCRIBE_OVERVIEW})
+    assert (await client.receive_json())["success"]
+    overview = (await client.receive_json())["event"]
+    bedroom_info = next(
+        area for area in overview["areas"] if area["area_id"] == bedroom.id
+    )
+    lamp1_info = next(
+        light for light in bedroom_info["lights"] if light["entity_id"] == lamp1
+    )
+    lamp2_info = next(
+        light for light in bedroom_info["lights"] if light["entity_id"] == lamp2
+    )
+    assert lamp1_info["is_off_light"] is True
+    assert lamp2_info["is_off_light"] is False
+
+    # Mark lamp2 as off-light
+    await client.send_json_auto_id(
+        {
+            "type": "light_assigner/set_off_light",
+            "entity_id": lamp2,
+            "enabled": True,
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"]
+    assert set(entry.options.get("off_lights")) == {lamp1, lamp2}
+
+    # Unmark lamp1 as off-light
+    await client.send_json_auto_id(
+        {
+            "type": "light_assigner/set_off_light",
+            "entity_id": lamp1,
+            "enabled": False,
+        }
+    )
+    result = await client.receive_json()
+    assert result["success"]
+    assert entry.options.get("off_lights") == [lamp2]

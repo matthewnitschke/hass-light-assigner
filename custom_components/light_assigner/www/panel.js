@@ -140,6 +140,7 @@ const styles = `
     gap: 10px;
     padding: 10px 0;
     border-top: 1px solid var(--divider-color, #e0e0e0);
+    position: relative;
   }
   .light-row ha-icon {
     color: var(--secondary-text-color, #727272);
@@ -153,6 +154,9 @@ const styles = `
   .light-row ha-icon.light-toggle.unavailable {
     cursor: not-allowed;
     opacity: 0.5;
+  }
+  .light-row ha-icon.light-toggle.off-light {
+    opacity: 0.6;
   }
   .light-row.on ha-icon {
     color: var(--state-light-on-color, #ffc107);
@@ -177,6 +181,39 @@ const styles = `
     color: var(--secondary-text-color, #727272);
     font-size: 13px;
     white-space: nowrap;
+  }
+  .more-menu-button {
+    background: none;
+    border: none;
+    padding: 4px;
+    cursor: pointer;
+    color: var(--secondary-text-color, #727272);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .more-menu-button:hover {
+    background: var(--divider-color, #e0e0e0);
+  }
+  .more-menu {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    background: var(--card-background-color, #ffffff);
+    border: 1px solid var(--divider-color, #e0e0e0);
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    z-index: 100;
+    min-width: 200px;
+  }
+  .more-menu-item {
+    padding: 10px 16px;
+    cursor: pointer;
+    color: var(--primary-text-color, #212121);
+  }
+  .more-menu-item:hover {
+    background: var(--divider-color, #e0e0e0);
   }
   .empty {
     color: var(--secondary-text-color, #727272);
@@ -289,6 +326,53 @@ class LightAssignerPanel extends HTMLElement {
       return;
     }
 
+    // Handle more menu toggle
+    const menuButton = event.target.closest("button[data-action='toggle-menu']");
+    if (menuButton) {
+      event.stopPropagation();
+      const entityId = menuButton.dataset.entity;
+      const menu = menuButton.parentElement.querySelector(`.more-menu[data-entity="${entityId}"]`);
+      
+      // Close all other menus
+      this.shadowRoot.querySelectorAll(".more-menu").forEach((m) => {
+        if (m !== menu) m.style.display = "none";
+      });
+      
+      // Toggle this menu
+      menu.style.display = menu.style.display === "none" ? "block" : "none";
+      return;
+    }
+
+    // Handle off-light toggle
+    const offLightItem = event.target.closest("div[data-action='toggle-off-light']");
+    if (offLightItem && this._hass) {
+      event.stopPropagation();
+      const entityId = offLightItem.dataset.entity;
+      const isCurrentlyOffLight = offLightItem.dataset.current === "true";
+      
+      try {
+        await this._hass.callWS({
+          type: "light_assigner/set_off_light",
+          entity_id: entityId,
+          enabled: !isCurrentlyOffLight,
+        });
+      } catch (err) {
+        console.error("Light Assigner: failed to set off light", err);
+      }
+      
+      // Close the menu
+      const menu = offLightItem.closest(".more-menu");
+      if (menu) menu.style.display = "none";
+      return;
+    }
+
+    // Close menus when clicking outside
+    if (!event.target.closest(".more-menu")) {
+      this.shadowRoot.querySelectorAll(".more-menu").forEach((m) => {
+        m.style.display = "none";
+      });
+    }
+
     // Handle button clicks for other actions
     const button = event.target.closest("button[data-action]");
     if (!button || !this._hass || button.disabled) {
@@ -366,21 +450,46 @@ class LightAssignerPanel extends HTMLElement {
     `;
   }
 
-  _renderLight(light) {
+  _renderLight(light, isUnassigned = false) {
     const id = escapeHtml(light.entity_id);
     const unavailable = isUnavailable(light);
-    const iconClass = unavailable ? "unavailable" : "";
+    const isOffLight = light.is_off_light === true;
+    
+    const iconClasses = ["light-toggle"];
+    if (unavailable) iconClasses.push("unavailable");
+    if (isOffLight && !unavailable) iconClasses.push("off-light");
+    
     const icon = light.is_on ? "mdi:lightbulb" : "mdi:lightbulb-off";
+    const title = unavailable
+      ? "Unavailable"
+      : isOffLight
+      ? "This light only responds to off commands from area/floor actions"
+      : light.is_on
+      ? "Turn off"
+      : "Turn on";
+
+    const moreMenu = isUnassigned
+      ? ""
+      : `
+        <button class="more-menu-button" data-action="toggle-menu" data-entity="${id}">
+          <ha-icon icon="mdi:dots-vertical"></ha-icon>
+        </button>
+        <div class="more-menu" data-entity="${id}" style="display: none;">
+          <div class="more-menu-item" data-action="toggle-off-light" data-entity="${id}" data-current="${isOffLight}">
+            ${isOffLight ? "Remove Off Light" : "Mark as Off Light"}
+          </div>
+        </div>
+      `;
 
     return `
       <div class="light-row ${light.is_on ? "on" : ""}">
         <ha-icon
-          class="light-toggle ${iconClass}"
+          class="${iconClasses.join(" ")}"
           icon="${icon}"
           data-action="toggle"
           data-entity="${id}"
           data-is-on="${light.is_on}"
-          title="${unavailable ? "Unavailable" : light.is_on ? "Turn off" : "Turn on"}"
+          title="${title}"
         ></ha-icon>
         <div class="light-info">
           <div class="light-name">${escapeHtml(light.name)}</div>
@@ -391,6 +500,7 @@ class LightAssignerPanel extends HTMLElement {
             ? `<span class="unavailable-state">${escapeHtml(light.state)}</span>`
             : ""
         }
+        ${moreMenu}
       </div>
     `;
   }

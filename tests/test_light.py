@@ -494,6 +494,104 @@ async def test_floor_light_updates_when_areas_change(
     }
 
 
+async def test_off_light_skips_turn_on(hass: HomeAssistant) -> None:
+    """Test that lights marked as off-only are skipped when turning on an area."""
+    areas = ar.async_get(hass)
+    area = areas.async_create("Living Room")
+
+    lamp1 = _create_light(hass, "living_lamp1", area_id=area.id)
+    lamp2 = _create_light(hass, "living_lamp2", area_id=area.id)
+    lamp3 = _create_light(hass, "living_lamp3", area_id=area.id)
+    for entity_id in (lamp1, lamp2, lamp3):
+        _set_light_state(hass, entity_id)
+
+    entry = await _setup_integration(hass)
+
+    # Mark lamp2 as off-only and reload
+    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    area_entity_id = _get_area_light_entity_id(hass, entry, area.id)
+
+    # Turn on the area light
+    with _capture_light_service_calls(hass) as calls:
+        await hass.services.async_call(
+            "light", "turn_on", {ATTR_ENTITY_ID: area_entity_id}, blocking=True
+        )
+    forwarded = _forwarded_calls(calls, area_entity_id)
+    assert len(forwarded) == 1
+    assert forwarded[0][0] == "turn_on"
+    # lamp2 should be skipped
+    assert set(forwarded[0][1][ATTR_ENTITY_ID]) == {lamp1, lamp3}
+
+
+async def test_off_light_still_turns_off(hass: HomeAssistant) -> None:
+    """Test that lights marked as off-only are still turned off."""
+    areas = ar.async_get(hass)
+    area = areas.async_create("Living Room")
+
+    lamp1 = _create_light(hass, "living_lamp1", area_id=area.id)
+    lamp2 = _create_light(hass, "living_lamp2", area_id=area.id)
+    for entity_id in (lamp1, lamp2):
+        _set_light_state(hass, entity_id)
+
+    entry = await _setup_integration(hass)
+
+    # Mark lamp2 as off-only and reload
+    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    area_entity_id = _get_area_light_entity_id(hass, entry, area.id)
+
+    # Turn off the area light
+    with _capture_light_service_calls(hass) as calls:
+        await hass.services.async_call(
+            "light", "turn_off", {ATTR_ENTITY_ID: area_entity_id}, blocking=True
+        )
+    forwarded = _forwarded_calls(calls, area_entity_id)
+    assert len(forwarded) == 1
+    assert forwarded[0][0] == "turn_off"
+    # Both lights should be turned off
+    assert set(forwarded[0][1][ATTR_ENTITY_ID]) == {lamp1, lamp2}
+
+
+async def test_off_light_with_brightness(hass: HomeAssistant) -> None:
+    """Test that off-lights are skipped when setting brightness."""
+    areas = ar.async_get(hass)
+    area = areas.async_create("Living Room")
+
+    lamp1 = _create_light(hass, "living_lamp1", area_id=area.id)
+    lamp2 = _create_light(hass, "living_lamp2", area_id=area.id)
+    for entity_id in (lamp1, lamp2):
+        _set_light_state(hass, entity_id, brightness=100)
+
+    entry = await _setup_integration(hass)
+
+    # Mark lamp2 as off-only and reload
+    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+
+    area_entity_id = _get_area_light_entity_id(hass, entry, area.id)
+
+    # Turn on the area light with brightness
+    with _capture_light_service_calls(hass) as calls:
+        await hass.services.async_call(
+            "light",
+            "turn_on",
+            {ATTR_ENTITY_ID: area_entity_id, ATTR_BRIGHTNESS: 200},
+            blocking=True,
+        )
+    forwarded = _forwarded_calls(calls, area_entity_id)
+    assert len(forwarded) == 1
+    assert forwarded[0][0] == "turn_on"
+    # lamp2 should be skipped
+    assert set(forwarded[0][1][ATTR_ENTITY_ID]) == {lamp1}
+    assert forwarded[0][1][ATTR_BRIGHTNESS] == 200
+
+
 async def test_config_flow_single_instance(hass: HomeAssistant) -> None:
     """Test that only one Light Assigner entry can be created."""
     result = await hass.config_entries.flow.async_init(
