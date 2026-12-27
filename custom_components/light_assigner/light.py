@@ -44,9 +44,8 @@ async def async_setup_entry(
         *config_entry.runtime_data.areas.values(),
         *config_entry.runtime_data.floors.values(),
     )
-    off_lights = get_off_lights(config_entry)
     async_add_entities(
-        AreaLight(config_entry, group, off_lights)
+        AreaLight(config_entry, group)
         for group in sorted(groups, key=lambda item: item.name)
     )
 
@@ -66,7 +65,6 @@ class AreaLight(LightEntity):
         self,
         config_entry: LightAssignerConfigEntry,
         group: LightGroup,
-        off_lights: set[str],
     ) -> None:
         """Initialize the area or floor light."""
         self._config_entry = config_entry
@@ -75,7 +73,6 @@ class AreaLight(LightEntity):
         self._attr_unique_id = light_group_unique_id(config_entry.entry_id, group)
         self._area_id = group.area_id
         self._entity_ids = group.entity_ids
-        self._off_lights = off_lights
 
     async def async_added_to_hass(self) -> None:
         """Register listeners and assign area lights to their area."""
@@ -129,11 +126,10 @@ class AreaLight(LightEntity):
         brightness = kwargs.get(ATTR_BRIGHTNESS)
         transition = kwargs.get(ATTR_TRANSITION)
 
-        # Skip lights marked as off-only
+        # Skip lights marked as off-only (read dynamically from config entry)
+        off_lights = get_off_lights(self._config_entry)
         active_lights = [
-            entity_id
-            for entity_id in self._entity_ids
-            if entity_id not in self._off_lights
+            entity_id for entity_id in self._entity_ids if entity_id not in off_lights
         ]
 
         if brightness is None:

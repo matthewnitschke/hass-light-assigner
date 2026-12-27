@@ -506,13 +506,10 @@ async def test_off_light_skips_turn_on(hass: HomeAssistant) -> None:
         _set_light_state(hass, entity_id)
 
     entry = await _setup_integration(hass)
-
-    # Mark lamp2 as off-only and reload
-    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-
     area_entity_id = _get_area_light_entity_id(hass, entry, area.id)
+
+    # Mark lamp2 as off-only
+    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
 
     # Turn on the area light
     with _capture_light_service_calls(hass) as calls:
@@ -537,13 +534,10 @@ async def test_off_light_still_turns_off(hass: HomeAssistant) -> None:
         _set_light_state(hass, entity_id)
 
     entry = await _setup_integration(hass)
-
-    # Mark lamp2 as off-only and reload
-    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-
     area_entity_id = _get_area_light_entity_id(hass, entry, area.id)
+
+    # Mark lamp2 as off-only
+    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
 
     # Turn off the area light
     with _capture_light_service_calls(hass) as calls:
@@ -568,13 +562,10 @@ async def test_off_light_with_brightness(hass: HomeAssistant) -> None:
         _set_light_state(hass, entity_id, brightness=100)
 
     entry = await _setup_integration(hass)
-
-    # Mark lamp2 as off-only and reload
-    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
-    await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
-
     area_entity_id = _get_area_light_entity_id(hass, entry, area.id)
+
+    # Mark lamp2 as off-only
+    hass.config_entries.async_update_entry(entry, options={"off_lights": [lamp2]})
 
     # Turn on the area light with brightness
     with _capture_light_service_calls(hass) as calls:
