@@ -71,13 +71,14 @@ Setting up the integration also adds a **Light Assigner** panel to the Home
 Assistant sidebar (`/light-assigner`). It shows:
 
 - **Every area** (including areas with no lights), with its configured area icon.
-- The area's generated light in the header, with an on/off switch and a
-  brightness dimmer to control the whole area.
-- Every light in that area, with its name, entity ID, current state (on,
-  brightness percentage, off, unavailable) and an individual on/off toggle.
+- The area's generated light in the header, with an on/off switch to control
+  the whole area.
+- Every light in that area, showing an icon that reflects its state, its name,
+  entity ID and an individual on/off button. Unavailable or unknown lights show
+  their state text as-is and cannot be toggled.
 - A separate **Lights without an area** section at the bottom listing enabled
-  lights that have not been assigned to any area, with the same state and
-  toggle controls.
+  lights that have not been assigned to any area, with the same icon, details
+  and toggle controls.
 
 The panel is a small vanilla web component served from
 `/light_assigner_panel/panel.js` and stays live through the

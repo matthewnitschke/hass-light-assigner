@@ -19,18 +19,8 @@ const escapeHtml = (value) =>
     })[char],
   );
 
-const brightnessPct = (light) =>
-  light.brightness == null ? 100 : Math.round((light.brightness / 255) * 100);
-
-const stateLabel = (light) => {
-  if (light.state === "unavailable" || light.state === "unknown") {
-    return light.state;
-  }
-  if (!light.is_on) {
-    return "Off";
-  }
-  return light.brightness == null ? "On" : `On · ${brightnessPct(light)}%`;
-};
+const isUnavailable = (light) =>
+  light.state === "unavailable" || light.state === "unknown";
 
 const styles = `
   :host {
@@ -110,18 +100,6 @@ const styles = `
     opacity: 0.4;
     cursor: default;
   }
-  .dimmer {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 0 0 12px 34px;
-    color: var(--secondary-text-color, #727272);
-    font-size: 13px;
-  }
-  input[type="range"] {
-    flex: 1;
-    accent-color: var(--state-light-on-color, #ffc107);
-  }
   .lights {
     display: flex;
     flex-direction: column;
@@ -158,14 +136,10 @@ const styles = `
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .state {
+  .unavailable-state {
     color: var(--secondary-text-color, #727272);
     font-size: 13px;
     white-space: nowrap;
-    text-transform: capitalize;
-  }
-  .state.on {
-    color: var(--state-light-on-color, #ffc107);
   }
   .empty {
     color: var(--secondary-text-color, #727272);
@@ -212,7 +186,6 @@ class LightAssignerPanel extends HTMLElement {
 
     this.shadowRoot.innerHTML = `<style>${styles}</style><div class="root"></div>`;
     this.shadowRoot.addEventListener("click", (event) => this._handleClick(event));
-    this.shadowRoot.addEventListener("change", (event) => this._handleChange(event));
     this._render();
   }
 
@@ -275,21 +248,6 @@ class LightAssignerPanel extends HTMLElement {
     }
   }
 
-  async _handleChange(event) {
-    const slider = event.target.closest("input[data-action='brightness']");
-    if (!slider || !this._hass || slider.disabled || !Number(slider.value)) {
-      return;
-    }
-    try {
-      await this._hass.callService("light", "turn_on", {
-        entity_id: slider.dataset.entity,
-        brightness_pct: Number(slider.value),
-      });
-    } catch (err) {
-      console.error("Light Assigner: failed to dim lights", err);
-    }
-  }
-
   _renderGroupButton(area) {
     const group = area.group;
     if (!group) {
@@ -306,33 +264,9 @@ class LightAssignerPanel extends HTMLElement {
     `;
   }
 
-  _renderGroupDimmer(area) {
-    const group = area.group;
-    if (!group) {
-      return "";
-    }
-    const pct = brightnessPct(group);
-    return `
-      <div class="dimmer">
-        <span>Dim</span>
-        <input
-          type="range"
-          min="1"
-          max="100"
-          value="${pct}"
-          data-action="brightness"
-          data-entity="${escapeHtml(group.entity_id)}"
-          aria-label="Brightness for ${escapeHtml(area.name)}"
-          ${group.is_on ? "" : "disabled"}
-        />
-        <span>${group.is_on ? `${pct}%` : "—"}</span>
-      </div>
-    `;
-  }
-
   _renderLight(light) {
     const id = escapeHtml(light.entity_id);
-    const unavailable = light.state === "unavailable" || light.state === "unknown";
+    const unavailable = isUnavailable(light);
     return `
       <div class="light-row ${light.is_on ? "on" : ""}">
         <ha-icon icon="${light.is_on ? "mdi:lightbulb" : "mdi:lightbulb-off"}"></ha-icon>
@@ -340,7 +274,11 @@ class LightAssignerPanel extends HTMLElement {
           <div class="light-name">${escapeHtml(light.name)}</div>
           <div class="light-entity">${id}</div>
         </div>
-        <span class="state ${light.is_on ? "on" : ""}">${escapeHtml(stateLabel(light))}</span>
+        ${
+          unavailable
+            ? `<span class="unavailable-state">${escapeHtml(light.state)}</span>`
+            : ""
+        }
         <button
           class="${light.is_on ? "on" : ""}"
           data-action="toggle"
@@ -378,7 +316,6 @@ class LightAssignerPanel extends HTMLElement {
             <h2>${escapeHtml(area.name)}</h2>
             ${this._renderGroupButton(area)}
           </div>
-          ${this._renderGroupDimmer(area)}
           <div class="lights">
             ${
               area.lights.length
