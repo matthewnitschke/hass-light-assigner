@@ -28,6 +28,7 @@ from .const import (
     PANEL_TITLE,
     PANEL_URL_PATH,
     WS_ASSIGN_ON_LIGHTS,
+    WS_REMOVE_FROM_AREA,
     WS_SET_OFF_LIGHT,
     WS_SUBSCRIBE_OVERVIEW,
 )
@@ -49,6 +50,7 @@ async def async_setup_panel_files(hass: HomeAssistant, _config: ConfigType) -> N
     websocket_api.async_register_command(hass, ws_subscribe_overview)
     websocket_api.async_register_command(hass, ws_assign_on_lights)
     websocket_api.async_register_command(hass, ws_set_off_light)
+    websocket_api.async_register_command(hass, ws_remove_from_area)
 
 
 async def async_register_sidebar_panel(hass: HomeAssistant) -> None:
@@ -314,3 +316,35 @@ def ws_set_off_light(
     set_off_light(hass, entry, entity_id, enabled)
 
     connection.send_result(msg["id"], {"entity_id": entity_id, "enabled": enabled})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_REMOVE_FROM_AREA,
+        vol.Required("entity_id"): cv.string,
+    }
+)
+@callback
+def ws_remove_from_area(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remove a light's device from its area."""
+    entity_id = msg["entity_id"]
+    entity_registry = er.async_get(hass)
+    device_registry = dr.async_get(hass)
+
+    entry = entity_registry.async_get(entity_id)
+    if entry is None:
+        raise vol.Invalid(f"Entity {entity_id} not found")
+
+    if entry.device_id is None:
+        raise vol.Invalid(f"Entity {entity_id} has no device")
+
+    device = device_registry.async_get(entry.device_id)
+    if device is None:
+        raise vol.Invalid(f"Device for {entity_id} not found")
+
+    # Set device area to None to unassign
+    device_registry.async_update_device(device.id, area_id=None)
+
+    connection.send_result(msg["id"], {"entity_id": entity_id, "device_id": device.id})
