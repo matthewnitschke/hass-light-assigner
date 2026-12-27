@@ -82,17 +82,17 @@ Assistant sidebar (`/light-assigner`). It organizes areas by floor:
 - **Areas within each floor**, grouped under their floor. Each area shows its
   configured icon and its generated area light.
 - **Areas without a floor** (if any) are shown in a separate section at the top.
-- The area's generated light in the header, with an on/off switch to control
-  the whole area, plus an **Assign on lights** button. Clicking it takes every
-  currently on light (regardless of its current area) and moves its **device's**
-  area to that area. Lights without a device are skipped; any entity-level area
+- Clicking an area, floor, or light icon toggles the corresponding light or group.
+- Each area has an **Assign on lights** button that takes every currently on
+  light (regardless of its current area) and moves its **device's** area to
+  that area. Lights without a device are skipped; any entity-level area
   override is cleared so the device area takes effect.
-- Every light in that area, showing an icon that reflects its state, its name,
-  entity ID and an individual on/off button. Unavailable or unknown lights show
-  their state text as-is and cannot be toggled.
+- Every light in that area shows an icon that reflects its state, its name, and
+  entity ID. Clicking the icon toggles that light. Unavailable or unknown
+  lights show their state text as-is and cannot be toggled.
 - A separate **Lights without an area** section at the bottom listing enabled
-  lights that have not been assigned to any area, with the same icon, details
-  and toggle controls.
+  lights that have not been assigned to any area, with their icon, name, and
+  entity ID. Clicking the icon toggles each light.
 
 The panel is a small vanilla web component served from
 `/light_assigner_panel/panel.js` and stays live through the

@@ -75,6 +75,9 @@ const styles = `
     width: 24px;
     height: 24px;
   }
+  .card-header ha-icon.area-toggle {
+    cursor: pointer;
+  }
   .floor-group {
     margin-bottom: 28px;
   }
@@ -89,6 +92,9 @@ const styles = `
     --ha-icon-display: inline-flex;
     width: 24px;
     height: 24px;
+  }
+  .group-header ha-icon.floor-toggle {
+    cursor: pointer;
   }
   .group-header h2 {
     flex: 1;
@@ -119,23 +125,10 @@ const styles = `
     align-items: center;
     gap: 6px;
   }
-  .card-actions .assign {
-    font-size: 12px;
-    padding: 4px 10px;
-  }
   .status {
     color: var(--secondary-text-color, #727272);
     font-size: 14px;
     margin: -8px 0 16px;
-  }
-  button.on {
-    background: var(--state-light-on-color, #ffc107);
-    border-color: var(--state-light-on-color, #ffc107);
-    color: #202124;
-  }
-  button:disabled {
-    opacity: 0.4;
-    cursor: default;
   }
   .lights {
     display: flex;
@@ -153,6 +146,13 @@ const styles = `
     --ha-icon-display: inline-flex;
     width: 20px;
     height: 20px;
+  }
+  .light-row ha-icon.light-toggle {
+    cursor: pointer;
+  }
+  .light-row ha-icon.light-toggle.unavailable {
+    cursor: not-allowed;
+    opacity: 0.5;
   }
   .light-row.on ha-icon {
     color: var(--state-light-on-color, #ffc107);
@@ -274,6 +274,22 @@ class LightAssignerPanel extends HTMLElement {
   }
 
   async _handleClick(event) {
+    // Handle icon clicks for toggling lights
+    const icon = event.target.closest("ha-icon[data-action='toggle']");
+    if (icon && this._hass) {
+      const entity = icon.dataset.entity;
+      const isOn = icon.dataset.isOn === "true";
+      try {
+        await this._hass.callService("light", isOn ? "turn_off" : "turn_on", {
+          entity_id: entity,
+        });
+      } catch (err) {
+        console.error("Light Assigner: failed to toggle light", err);
+      }
+      return;
+    }
+
+    // Handle button clicks for other actions
     const button = event.target.closest("button[data-action]");
     if (!button || !this._hass || button.disabled) {
       return;
@@ -281,17 +297,6 @@ class LightAssignerPanel extends HTMLElement {
     if (button.dataset.action === "assign-on") {
       await this._assignOnLights(button.dataset.area, button.dataset.name);
       return;
-    }
-    if (button.dataset.action !== "toggle") {
-      return;
-    }
-    const isOn = button.getAttribute("aria-pressed") === "true";
-    try {
-      await this._hass.callService("light", isOn ? "turn_off" : "turn_on", {
-        entity_id: button.dataset.entity,
-      });
-    } catch (err) {
-      console.error("Light Assigner: failed to toggle light", err);
     }
   }
 
@@ -320,29 +325,27 @@ class LightAssignerPanel extends HTMLElement {
     }, 4000);
   }
 
-  _renderGroupButton(group, label) {
-    if (!group) {
-      return "";
-    }
-    return `
-      <button
-        class="power ${group.is_on ? "on" : ""}"
-        data-action="toggle"
-        data-entity="${escapeHtml(group.entity_id)}"
-        aria-pressed="${group.is_on}"
-        title="${escapeHtml(label)}"
-      >${group.is_on ? "On" : "Off"}</button>
-    `;
-  }
-
   _renderAreaCard(area) {
+    const group = area.group;
+    const hasGroup = group != null;
+    const areaIcon = escapeHtml(area.icon || "mdi:lightbulb-group");
+    const groupIcon = hasGroup
+      ? `<ha-icon
+          class="area-toggle ${group.is_on ? "on" : ""}"
+          icon="${areaIcon}"
+          data-action="toggle"
+          data-entity="${escapeHtml(group.entity_id)}"
+          data-is-on="${group.is_on}"
+          title="Turn all lights in ${escapeHtml(area.name)} on or off"
+        ></ha-icon>`
+      : `<ha-icon icon="${areaIcon}"></ha-icon>`;
+
     return `
       <section class="card">
         <div class="card-header">
-          <ha-icon icon="${escapeHtml(area.icon || "mdi:lightbulb-group")}"></ha-icon>
+          ${groupIcon}
           <h2>${escapeHtml(area.name)}</h2>
           <div class="card-actions">
-            ${this._renderGroupButton(area.group, `Turn all lights in ${area.name} on or off`)}
             <button
               class="assign"
               data-action="assign-on"
@@ -366,9 +369,19 @@ class LightAssignerPanel extends HTMLElement {
   _renderLight(light) {
     const id = escapeHtml(light.entity_id);
     const unavailable = isUnavailable(light);
+    const iconClass = unavailable ? "unavailable" : "";
+    const icon = light.is_on ? "mdi:lightbulb" : "mdi:lightbulb-off";
+
     return `
       <div class="light-row ${light.is_on ? "on" : ""}">
-        <ha-icon icon="${light.is_on ? "mdi:lightbulb" : "mdi:lightbulb-off"}"></ha-icon>
+        <ha-icon
+          class="light-toggle ${iconClass}"
+          icon="${icon}"
+          data-action="toggle"
+          data-entity="${id}"
+          data-is-on="${light.is_on}"
+          title="${unavailable ? "Unavailable" : light.is_on ? "Turn off" : "Turn on"}"
+        ></ha-icon>
         <div class="light-info">
           <div class="light-name">${escapeHtml(light.name)}</div>
           <div class="light-entity">${id}</div>
@@ -378,14 +391,6 @@ class LightAssignerPanel extends HTMLElement {
             ? `<span class="unavailable-state">${escapeHtml(light.state)}</span>`
             : ""
         }
-        <button
-          class="${light.is_on ? "on" : ""}"
-          data-action="toggle"
-          data-entity="${id}"
-          aria-pressed="${light.is_on}"
-          ${unavailable ? "disabled" : ""}
-          title="${light.is_on ? "Turn off" : "Turn on"}"
-        >${light.is_on ? "Off" : "On"}</button>
       </div>
     `;
   }
@@ -417,19 +422,31 @@ class LightAssignerPanel extends HTMLElement {
 
     const floorSections = this._floors
       .map(
-        (floor) => `
-        <section class="floor-group">
-          <div class="group-header">
-            <ha-icon icon="${escapeHtml(floor.icon || "mdi:layers")}"></ha-icon>
-            <h2>${escapeHtml(floor.name)}</h2>
-            ${this._renderGroupButton(
-              floor.group,
-              `Turn all lights on ${floor.name} on or off`,
-            )}
-          </div>
-          <div class="grid">${areaCards(floor.areas)}</div>
-        </section>
-      `,
+        (floor) => {
+          const group = floor.group;
+          const hasGroup = group != null;
+          const floorIcon = escapeHtml(floor.icon || "mdi:layers");
+          const groupIcon = hasGroup
+            ? `<ha-icon
+                class="floor-toggle ${group.is_on ? "on" : ""}"
+                icon="${floorIcon}"
+                data-action="toggle"
+                data-entity="${escapeHtml(group.entity_id)}"
+                data-is-on="${group.is_on}"
+                title="Turn all lights on ${escapeHtml(floor.name)} on or off"
+              ></ha-icon>`
+            : `<ha-icon icon="${floorIcon}"></ha-icon>`;
+
+          return `
+          <section class="floor-group">
+            <div class="group-header">
+              ${groupIcon}
+              <h2>${escapeHtml(floor.name)}</h2>
+            </div>
+            <div class="grid">${areaCards(floor.areas)}</div>
+          </section>
+        `;
+        },
       )
       .join("");
 
