@@ -16,8 +16,10 @@ from custom_components.light_assigner.const import (
     PANEL_STATIC_URL,
     PANEL_TITLE,
     PANEL_URL_PATH,
+    WS_ASSIGN_ON_LIGHTS,
     WS_SUBSCRIBE_OVERVIEW,
 )
+from custom_components.light_assigner.panel import async_build_overview
 from tests.test_light import _create_light, _set_light_state, _setup_integration
 
 
@@ -243,3 +245,96 @@ async def test_websocket_overview_uses_device_area(
         == []
     )
     assert kitchen_info["group"]["entity_id"] == "light.kitchen"
+
+
+async def test_assign_on_lights_moves_device_areas(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """Test that assigning on lights updates device areas, not entity areas."""
+    areas = ar.async_get(hass)
+    living = areas.async_create("Living Room")
+    bedroom = areas.async_create("Bedroom")
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+
+    demo_entry = MockConfigEntry(domain="demo", data={})
+    demo_entry.add_to_hass(hass)
+
+    def _device(identifiers: str, area_id: str) -> str:
+        device = devices.async_get_or_create(
+            config_entry_id=demo_entry.entry_id,
+            identifiers={("demo", identifiers)},
+        )
+        devices.async_update_device(device.id, area_id=area_id)
+        return device.id
+
+    bedroom_device = _device("bedroom_device", bedroom.id)
+    other_device = _device("other_device", bedroom.id)
+    off_device = _device("off_device", bedroom.id)
+    child_device = devices.async_get_or_create_child(
+        config_entry_id=demo_entry.entry_id,
+        identifiers={("demo", "child_device")},
+        parent_device_id=bedroom_device,
+    )
+
+    bedroom_lamp = _create_light(hass, "bedroom_lamp", device_id=bedroom_device)
+    child_lamp = _create_light(hass, "child_lamp", device_id=child_device.id)
+    override_lamp = _create_light(hass, "override_lamp", device_id=other_device)
+    entities.async_update_entity(override_lamp, name="Override Lamp", area_id=living.id)
+    off_lamp = _create_light(hass, "off_lamp", device_id=off_device)
+    no_device_lamp = _create_light(hass, "no_device_lamp")
+
+    for entity_id in (bedroom_lamp, child_lamp, override_lamp, no_device_lamp):
+        _set_light_state(hass, entity_id)
+    _set_light_state(hass, off_lamp, state=STATE_OFF)
+
+    await _setup_integration(hass)
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": WS_ASSIGN_ON_LIGHTS, "area_id": living.id})
+    result = await client.receive_json()
+    assert result["success"]
+    assert set(result["result"]["moved"]) == {
+        bedroom_lamp,
+        child_lamp,
+        override_lamp,
+    }
+    assert result["result"]["without_device"] == [no_device_lamp]
+
+    # Device areas were updated for every on light with a device.
+    assert devices.async_get(bedroom_device).area_id == living.id
+    assert devices.async_get(other_device).area_id == living.id
+    assert devices.async_get(child_device.id).area_id == living.id
+    # Off lights stay where they are; entity-level area overrides are cleared.
+    assert devices.async_get(off_device).area_id == bedroom.id
+    assert entities.async_get(override_lamp).area_id is None
+    assert entities.async_get(no_device_lamp).area_id is None
+
+    await hass.async_block_till_done()
+    await hass.async_block_till_done()
+    living_info = next(
+        area
+        for area in async_build_overview(hass)["areas"]
+        if area["area_id"] == living.id
+    )
+    assert set(light["entity_id"] for light in living_info["lights"]) == {
+        bedroom_lamp,
+        child_lamp,
+        override_lamp,
+    }
+    assert living_info["group"]["entity_id"] == "light.living_room"
+
+
+async def test_assign_on_lights_rejects_unknown_area(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """Test that an unknown area id returns an error."""
+    await _setup_integration(hass)
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": WS_ASSIGN_ON_LIGHTS, "area_id": "does_not_exist"}
+    )
+    result = await client.receive_json()
+    assert not result["success"]
+    assert result["error"]["code"] == "invalid_format"

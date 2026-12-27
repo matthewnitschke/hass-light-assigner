@@ -14,6 +14,7 @@ from homeassistant.components.websocket_api.messages import event_message
 from homeassistant.const import EVENT_STATE_CHANGED, STATE_ON
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.typing import ConfigType
@@ -25,6 +26,7 @@ from .const import (
     PANEL_STATIC_URL,
     PANEL_TITLE,
     PANEL_URL_PATH,
+    WS_ASSIGN_ON_LIGHTS,
     WS_SUBSCRIBE_OVERVIEW,
 )
 from .mapping import async_discover_lights
@@ -42,6 +44,7 @@ async def async_setup_panel_files(hass: HomeAssistant, _config: ConfigType) -> N
         ]
     )
     websocket_api.async_register_command(hass, ws_subscribe_overview)
+    websocket_api.async_register_command(hass, ws_assign_on_lights)
 
 
 async def async_register_sidebar_panel(hass: HomeAssistant) -> None:
@@ -178,3 +181,53 @@ async def ws_subscribe_overview(
     connection.subscriptions[msg["id"]] = _unsubscribe
     connection.send_result(msg["id"])
     _send_overview()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): WS_ASSIGN_ON_LIGHTS,
+        vol.Required("area_id"): cv.string,
+    }
+)
+@callback
+def ws_assign_on_lights(
+    hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Move the device area of every currently on light to the given area."""
+    area_id = msg["area_id"]
+    if ar.async_get(hass).async_get_area(area_id) is None:
+        raise vol.Invalid(f"Unknown area_id: {area_id}")
+
+    entity_registry = er.async_get(hass)
+    device_registry = dr.async_get(hass)
+    moved: set[str] = set()
+    without_device: set[str] = set()
+
+    for state in hass.states.async_all("light"):
+        if state.state != STATE_ON:
+            continue
+        entity_id = state.entity_id
+        entry = entity_registry.async_get(entity_id)
+        if entry is None or entry.platform == DOMAIN:
+            continue
+        if entry.device_id is None:
+            without_device.add(entity_id)
+            continue
+        device = device_registry.async_get(entry.device_id)
+        if device is None:
+            without_device.add(entity_id)
+            continue
+
+        if device.area_id != area_id:
+            if isinstance(device, dr.ChildDeviceEntry):
+                device_registry.async_update_child_device(device.id, area_id=area_id)
+            else:
+                device_registry.async_update_device(device.id, area_id=area_id)
+        # Clear an entity-level override so the device area governs going forward.
+        if entry.area_id is not None:
+            entity_registry.async_update_entity(entity_id, area_id=None)
+        moved.add(entity_id)
+
+    connection.send_result(
+        msg["id"], {"moved": sorted(moved), "without_device": sorted(without_device)}
+    )

@@ -72,7 +72,10 @@ Assistant sidebar (`/light-assigner`). It shows:
 
 - **Every area** (including areas with no lights), with its configured area icon.
 - The area's generated light in the header, with an on/off switch to control
-  the whole area.
+  the whole area, plus an **Assign on lights** button. Clicking it takes every
+  currently on light (regardless of its current area) and moves its **device's**
+  area to that area. Lights without a device are skipped; any entity-level area
+  override is cleared so the device area takes effect.
 - Every light in that area, showing an icon that reflects its state, its name,
   entity ID and an individual on/off button. Unavailable or unknown lights show
   their state text as-is and cannot be toggled.

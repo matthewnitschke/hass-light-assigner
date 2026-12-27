@@ -7,6 +7,7 @@
  */
 
 const TAG = "light-assigner-panel";
+const WS_ASSIGN_ON_LIGHTS = "light_assigner/assign_on_lights";
 
 const escapeHtml = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (char) =>
@@ -90,6 +91,21 @@ const styles = `
     padding: 4px 14px;
     min-width: 52px;
     text-align: center;
+    white-space: nowrap;
+  }
+  .card-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .card-actions .assign {
+    font-size: 12px;
+    padding: 4px 10px;
+  }
+  .status {
+    color: var(--secondary-text-color, #727272);
+    font-size: 14px;
+    margin: -8px 0 16px;
   }
   button.on {
     background: var(--state-light-on-color, #ffc107);
@@ -183,6 +199,7 @@ class LightAssignerPanel extends HTMLElement {
     this._loaded = false;
     this._unsubscribe = null;
     this._subscribing = false;
+    this._status = "";
 
     this.shadowRoot.innerHTML = `<style>${styles}</style><div class="root"></div>`;
     this.shadowRoot.addEventListener("click", (event) => this._handleClick(event));
@@ -234,8 +251,15 @@ class LightAssignerPanel extends HTMLElement {
   }
 
   async _handleClick(event) {
-    const button = event.target.closest("button[data-action='toggle']");
+    const button = event.target.closest("button[data-action]");
     if (!button || !this._hass || button.disabled) {
+      return;
+    }
+    if (button.dataset.action === "assign-on") {
+      await this._assignOnLights(button.dataset.area, button.dataset.name);
+      return;
+    }
+    if (button.dataset.action !== "toggle") {
       return;
     }
     const isOn = button.getAttribute("aria-pressed") === "true";
@@ -246,6 +270,31 @@ class LightAssignerPanel extends HTMLElement {
     } catch (err) {
       console.error("Light Assigner: failed to toggle light", err);
     }
+  }
+
+  async _assignOnLights(areaId, areaName) {
+    this._status = `Assigning currently on lights to ${areaName}…`;
+    this._render();
+    try {
+      const result = await this._hass.callWS({
+        type: WS_ASSIGN_ON_LIGHTS,
+        area_id: areaId,
+      });
+      const moved = result.moved.length;
+      const skipped = result.without_device.length;
+      this._status =
+        `Moved ${moved} ${moved === 1 ? "light" : "lights"} to ${areaName}` +
+        (skipped ? ` · ${skipped} skipped (no device)` : "");
+    } catch (err) {
+      console.error("Light Assigner: failed to assign on lights", err);
+      this._status = "Failed to assign on lights";
+    }
+    this._render();
+    clearTimeout(this._statusTimer);
+    this._statusTimer = setTimeout(() => {
+      this._status = "";
+      this._render();
+    }, 4000);
   }
 
   _renderGroupButton(area) {
@@ -314,7 +363,16 @@ class LightAssignerPanel extends HTMLElement {
           <div class="card-header">
             <ha-icon icon="${escapeHtml(area.icon || "mdi:lightbulb-group")}"></ha-icon>
             <h2>${escapeHtml(area.name)}</h2>
-            ${this._renderGroupButton(area)}
+            <div class="card-actions">
+              ${this._renderGroupButton(area)}
+              <button
+                class="assign"
+                data-action="assign-on"
+                data-area="${escapeHtml(area.area_id)}"
+                data-name="${escapeHtml(area.name)}"
+                title="Move all currently on lights to ${escapeHtml(area.name)}"
+              >Assign on lights</button>
+            </div>
           </div>
           <div class="lights">
             ${
@@ -350,6 +408,7 @@ class LightAssignerPanel extends HTMLElement {
         <h1>Light Assigner</h1>
         <div class="summary">${this._areas.length} areas · ${onLights} of ${totalLights} lights on</div>
       </div>
+      ${this._status ? `<p class="status">${escapeHtml(this._status)}</p>` : ""}
       ${
         this._areas.length
           ? `<div class="grid">${cards}</div>`
