@@ -37,7 +37,9 @@ area. An entity counts towards an area when:
 
 - it is a `light` entity,
 - it is enabled (not disabled in the entity registry),
-- and it has an area set directly, or it inherits the area of its device.
+- and it resolves to an area via Home Assistant's effective area rules: the
+  entity's own area if set, otherwise its device's area (including a child
+  device inheriting its parent's area).
 
 Areas without any lights do not get an entity.
 

@@ -11,7 +11,6 @@ from dataclasses import dataclass
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
@@ -44,13 +43,14 @@ def async_discover_lights(hass: HomeAssistant) -> LightDiscovery:
     """Return enabled light entities grouped by area and unassigned lights.
 
     An entity belongs to an area when it is enabled, has the light domain and
-    either has an area set directly or inherits one from its device. Entities
-    created by this integration are ignored so that the aggregate light never
-    ends up controlling itself. Areas without any lights are omitted from
-    ``areas``; lights with no valid area are collected in ``unassigned``.
+    resolves to a valid effective area via Home Assistant's registry rules:
+    the entity's own area if set, otherwise its device's area (including
+    inheritance from a parent device). Entities created by this integration are
+    ignored so that the aggregate light never ends up controlling itself. Areas
+    without any lights are omitted from ``areas``; lights with no effective area
+    are collected in ``unassigned``.
     """
     area_registry = ar.async_get(hass)
-    device_registry = dr.async_get(hass)
     entity_registry = er.async_get(hass)
 
     members: defaultdict[str, list[str]] = defaultdict(list)
@@ -64,12 +64,7 @@ def async_discover_lights(hass: HomeAssistant) -> LightDiscovery:
         if entity_entry.disabled_by is not None:
             continue
 
-        area_id = entity_entry.area_id
-        if area_id is None and entity_entry.device_id is not None:
-            device = device_registry.async_get(entity_entry.device_id)
-            if device is not None:
-                area_id = device.area_id
-
+        area_id = er.async_get_effective_area_id(hass, entity_entry)
         if area_id is None or area_registry.async_get_area(area_id) is None:
             unassigned.append(entity_entry.entity_id)
             continue

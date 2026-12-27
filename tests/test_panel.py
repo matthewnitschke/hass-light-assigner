@@ -6,7 +6,9 @@ from homeassistant.components import frontend
 from homeassistant.const import STATE_OFF, STATE_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.light_assigner.const import (
     PANEL_COMPONENT_NAME,
@@ -166,3 +168,78 @@ async def test_websocket_overview_lists_unassigned_lights(
     )
     assert [light["entity_id"] for light in bedroom_info["lights"]] == [stray]
     assert bedroom_info["group"]["entity_id"] == "light.bedroom"
+
+
+async def test_websocket_overview_uses_device_area(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """Test that lights inherit their area from their device, not entity area."""
+    areas = ar.async_get(hass)
+    bedroom = areas.async_create("Bedroom")
+    kitchen = areas.async_create("Kitchen")
+
+    demo_entry = MockConfigEntry(domain="demo", data={})
+    demo_entry.add_to_hass(hass)
+    devices = dr.async_get(hass)
+    device = devices.async_get_or_create(
+        config_entry_id=demo_entry.entry_id,
+        identifiers={("demo", "bedroom_device")},
+    )
+    devices.async_update_device(device.id, area_id=bedroom.id)
+    # A child device without its own area inherits the parent device's area.
+    child = devices.async_get_or_create_child(
+        config_entry_id=demo_entry.entry_id,
+        identifiers={("demo", "bedroom_child_device")},
+        parent_device_id=device.id,
+    )
+
+    lamp = _create_light(hass, "device_lamp", device_id=device.id)
+    child_lamp = _create_light(hass, "child_lamp", device_id=child.id)
+    assert er.async_get(hass).async_get(lamp).area_id is None
+    assert er.async_get(hass).async_get(child_lamp).area_id is None
+    _set_light_state(hass, lamp, state=STATE_OFF)
+    _set_light_state(hass, child_lamp, state=STATE_OFF)
+
+    await _setup_integration(hass)
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": WS_SUBSCRIBE_OVERVIEW})
+    assert (await client.receive_json())["success"]
+    overview = (await client.receive_json())["event"]
+
+    assert overview["unassigned"] == []
+    bedroom_info = next(
+        area for area in overview["areas"] if area["area_id"] == bedroom.id
+    )
+    assert sorted(light["entity_id"] for light in bedroom_info["lights"]) == sorted(
+        [lamp, child_lamp]
+    )
+    assert bedroom_info["group"]["entity_id"] == "light.bedroom"
+
+    # Moving the device to another area updates both the panel and the groups.
+    devices.async_update_device(device.id, area_id=kitchen.id)
+    await hass.async_block_till_done()
+    await hass.async_block_till_done()
+    overview = None
+    for _ in range(4):
+        overview = (await client.receive_json())["event"]
+        kitchen_info = next(
+            area for area in overview["areas"] if area["area_id"] == kitchen.id
+        )
+        if kitchen_info["group"] is not None:
+            break
+    assert overview is not None
+    assert overview["unassigned"] == []
+    assert sorted(
+        light["entity_id"]
+        for light in next(
+            area for area in overview["areas"] if area["area_id"] == kitchen.id
+        )["lights"]
+    ) == sorted([lamp, child_lamp])
+    assert (
+        next(area for area in overview["areas"] if area["area_id"] == bedroom.id)[
+            "lights"
+        ]
+        == []
+    )
+    assert kitchen_info["group"]["entity_id"] == "light.kitchen"
