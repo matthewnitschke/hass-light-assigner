@@ -94,10 +94,14 @@ Assistant sidebar (`/light-assigner`). It organizes areas by floor:
   lights that have not been assigned to any area, with their icon, name, and
   entity ID. Clicking the icon toggles each light.
 
-The panel is a small vanilla web component served from
-`/light_assigner_panel/panel.js` and stays live through the
-`light_assigner/subscribe_overview` websocket command. State and registry changes
-are pushed to it immediately, with no polling.
+The panel is built with [Preact](https://preactjs.com/) and [HTM](https://github.com/developit/htm) (hyperscript tagged markup) for a clean, component-based architecture with zero build step. It's served from `/light_assigner_panel/panel.js` and stays live through the `light_assigner/subscribe_overview` websocket command. State and registry changes are pushed to it immediately, with no polling.
+
+### Per-light options
+
+Each light in an area has a **⋮** menu with additional options:
+
+- **Mark as Off Light** / **Remove Off Light**: When a light is marked as an off-light, it will only respond to off commands from area/floor actions. Turning on an area or floor will skip this light, but turning off will still turn it off. Off-lights are indicated with a small blue dot on their icon.
+- **Remove from area**: Unassigns the light's device from its area. The light will move to the "Lights without an area" section at the bottom.
 
 ## Roadmap
 
